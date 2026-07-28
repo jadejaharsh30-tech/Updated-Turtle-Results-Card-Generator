@@ -25,6 +25,76 @@ const ai = new GoogleGenAI({
   },
 });
 
+/**
+ * Robust helper to call Gemini with retries on transient errors (503, 429, fetch failed, timeout)
+ * and fallback to secondary model if primary model is unavailable.
+ */
+async function generateWithRetryAndFallback(
+  params: {
+    contents: any[];
+    systemInstruction: string;
+    responseSchema?: any;
+    responseMimeType?: string;
+  },
+  maxRetries = 3
+): Promise<string> {
+  const modelsToTry = ["gemini-3.6-flash", "gemini-flash-latest"];
+  let lastError: any;
+
+  for (const modelName of modelsToTry) {
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      try {
+        console.log(`Calling Gemini API [Model: ${modelName}, Attempt: ${attempt}/${maxRetries}]`);
+        const config: any = {
+          systemInstruction: params.systemInstruction,
+        };
+        if (params.responseMimeType) {
+          config.responseMimeType = params.responseMimeType;
+        }
+        if (params.responseSchema) {
+          config.responseSchema = params.responseSchema;
+        }
+
+        const response = await ai.models.generateContent({
+          model: modelName,
+          contents: params.contents,
+          config: config,
+        });
+
+        if (response && response.text) {
+          return response.text;
+        }
+        throw new Error("Empty response returned from Gemini API.");
+      } catch (err: any) {
+        lastError = err;
+        const errMsg = err?.message || String(err);
+        const errStatus = err?.status || err?.code;
+        console.warn(`Gemini API call failed [Model: ${modelName}, Attempt: ${attempt}]:`, errMsg);
+
+        const isTransient =
+          errStatus === 503 ||
+          errStatus === 429 ||
+          errMsg.includes("503") ||
+          errMsg.includes("429") ||
+          errMsg.includes("fetch failed") ||
+          errMsg.includes("ETIMEDOUT") ||
+          errMsg.includes("UNAVAILABLE") ||
+          errMsg.includes("high demand");
+
+        if (isTransient && attempt < maxRetries) {
+          const backoff = Math.pow(2, attempt - 1) * 1200; // Exponential backoff: 1.2s, 2.4s, 4.8s
+          await new Promise((resolve) => setTimeout(resolve, backoff));
+        } else {
+          // If max retries reached or non-transient error, break to attempt fallback model
+          break;
+        }
+      }
+    }
+  }
+
+  throw lastError;
+}
+
 // API endpoint for Step 1: Extract & build table
 app.post("/api/extract-table", async (req, res) => {
   try {
@@ -137,14 +207,12 @@ Respond strictly in JSON matching the specified schema. No markdown fences, no w
       text: "Please extract the reported financial metrics now and output the JSON."
     });
 
-    // Make Gemini API call
-    const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash",
+    // Make Gemini API call with retry and fallback
+    const textResponse = await generateWithRetryAndFallback({
       contents: contents,
-      config: {
-        systemInstruction: systemInstruction,
-        responseMimeType: "application/json",
-        responseSchema: {
+      systemInstruction: systemInstruction,
+      responseMimeType: "application/json",
+      responseSchema: {
           type: Type.OBJECT,
           properties: {
             company: {
@@ -219,10 +287,8 @@ Respond strictly in JSON matching the specified schema. No markdown fences, no w
           },
           required: ["company", "period", "unit", "col_current", "metrics"],
         },
-      },
     });
 
-    const textResponse = response.text;
     if (!textResponse) {
       throw new Error("No response content from Gemini.");
     }
@@ -324,30 +390,26 @@ The response must be raw JSON matching the schema. No markdown fences.`;
       text: `Generate 4 to 5 key highlights. Fund name is "${fund}".`
     });
 
-    // Make Gemini API call
-    const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash",
+    // Make Gemini API call with retry and fallback
+    const textResponse = await generateWithRetryAndFallback({
       contents: contents,
-      config: {
-        systemInstruction: systemInstruction,
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            highlights: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.STRING,
-                description: "A concise key business highlight point (strictly max 2-3 lines long) grounded in the source.",
-              },
+      systemInstruction: systemInstruction,
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          highlights: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.STRING,
+              description: "A concise key business highlight point (strictly max 2-3 lines long) grounded in the source.",
             },
           },
-          required: ["highlights"],
         },
+        required: ["highlights"],
       },
     });
 
-    const textResponse = response.text;
     if (!textResponse) {
       throw new Error("No response content from Gemini.");
     }
