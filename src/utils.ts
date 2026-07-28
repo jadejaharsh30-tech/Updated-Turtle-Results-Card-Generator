@@ -24,7 +24,13 @@ export const computeChange = (current: number | null, prev: number | null, isRat
 export const formatChange = (change: number | null, isRatio: boolean): string => {
   if (change === null || change === undefined || isNaN(change)) return "-";
   const prefix = change > 0 ? "+" : "";
-  return `${prefix}${change.toFixed(2)}%`;
+  const absChange = Math.abs(change);
+  const formattedVal = new Intl.NumberFormat("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(absChange);
+  const sign = change < 0 ? "-" : prefix;
+  return `${sign}${formattedVal}%`;
 };
 
 export const isFavorableMove = (change: number | null, lowerIsBetter: boolean): boolean | null => {
@@ -36,12 +42,27 @@ export const isFavorableMove = (change: number | null, lowerIsBetter: boolean): 
   }
 };
 
+export const formatIndianNumber = (num: number, isRatio: boolean = false): string => {
+  if (num === null || num === undefined || isNaN(num)) return "-";
+  
+  if (isRatio) {
+    const formatted = new Intl.NumberFormat("en-IN", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(num);
+    return `${formatted}%`;
+  }
+
+  const isInteger = Number.isInteger(num);
+  return new Intl.NumberFormat("en-IN", {
+    minimumFractionDigits: isInteger ? 0 : 2,
+    maximumFractionDigits: isInteger ? 0 : 2,
+  }).format(num);
+};
+
 export const formatMetricValue = (val: number | null, isRatio: boolean): string => {
   if (val === null || val === undefined || isNaN(val)) return "-";
-  if (isRatio) {
-    return `${val.toFixed(2)}%`;
-  }
-  return Math.round(val).toString();
+  return formatIndianNumber(val, isRatio);
 };
 
 export const isEbitdaMarginRow = (m: { label: string }): boolean => {
