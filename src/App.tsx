@@ -397,6 +397,116 @@ export default function App() {
     }
   };
 
+  // Fallback: Create structured table manually when API is failing or user prefers manual workflow
+  const handleCreateManualTable = () => {
+    setError(null);
+    const defCompany = companyOverride.trim() || "Company Name";
+    const defPeriod = periodOverride.trim() || "Q3 FY25";
+
+    const standardMetrics: Metric[] = [
+      {
+        id: `metric_comp_rev_${Date.now()}`,
+        label: "Revenue from Operations",
+        current: null,
+        prev_q: null,
+        prev_y: null,
+        is_ratio: false,
+        lower_is_better: false,
+        decimals: 2,
+      },
+      {
+        id: `metric_comp_prof_${Date.now() + 1}`,
+        label: "Profit",
+        current: null,
+        prev_q: null,
+        prev_y: null,
+        is_ratio: false,
+        lower_is_better: false,
+        decimals: 2,
+        is_ath: true,
+      },
+      {
+        id: `metric_comp_exp_${Date.now() + 2}`,
+        label: "Operating Expenses",
+        current: null,
+        prev_q: null,
+        prev_y: null,
+        is_ratio: false,
+        lower_is_better: true,
+        decimals: 2,
+      },
+      {
+        id: `metric_comp_ebitda_${Date.now() + 3}`,
+        label: "EBITDA",
+        current: null,
+        prev_q: null,
+        prev_y: null,
+        is_ratio: false,
+        lower_is_better: false,
+        decimals: 2,
+      },
+      {
+        id: `metric_comp_margin_${Date.now() + 4}`,
+        label: "EBITDA Margin",
+        current: null,
+        prev_q: null,
+        prev_y: null,
+        is_ratio: true,
+        lower_is_better: false,
+        decimals: 2,
+      },
+      {
+        id: `metric_comp_eps_${Date.now() + 5}`,
+        label: "EPS",
+        current: null,
+        prev_q: null,
+        prev_y: null,
+        is_ratio: false,
+        lower_is_better: false,
+        decimals: 2,
+      },
+      {
+        id: `metric_comp_div_${Date.now() + 6}`,
+        label: "Dividend",
+        current: null,
+        prev_q: null,
+        prev_y: null,
+        is_ratio: false,
+        lower_is_better: false,
+        decimals: 2,
+        is_merged: true,
+        merged_value: "No Dividend Declared",
+      },
+    ];
+
+    setTableData({
+      company: defCompany,
+      period: defPeriod,
+      unit: "₹ Cr.",
+      col_current: defPeriod,
+      col_prev_q: "Previous Quarter",
+      col_prev_y: "Previous Year",
+      metrics: standardMetrics,
+    });
+    setStep(1);
+  };
+
+  // Fallback: Proceed to Step 2 and write/edit commentary points manually
+  const handleManualHighlightsFallback = () => {
+    setError(null);
+    const companyName = tableData?.company || "Company";
+    const period = tableData?.period || "the quarter";
+
+    if (highlights.length === 0) {
+      setHighlights([
+        `${companyName} delivered steady operational performance during ${period}.`,
+        "Revenue from Operations and operating margins remained resilient amid macro conditions.",
+        "Key segment expansion and management execution initiatives stay on track.",
+      ]);
+    }
+    setStep(2);
+  };
+
   // Modify individual metric cell
   const handleMetricChange = (
     id: string,
@@ -1181,14 +1291,41 @@ ${highlightsText}`;
               )}
             </button>
 
+            {/* Manual Table Fallback button */}
+            <div className="flex items-center gap-2 pt-0.5">
+              <div className="h-px bg-slate-200 flex-1" />
+              <span className="text-[10px] uppercase font-bold text-slate-400">or manual fallback</span>
+              <div className="h-px bg-slate-200 flex-1" />
+            </div>
+
+            <button
+              onClick={handleCreateManualTable}
+              className="w-full py-2.5 text-xs font-bold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg shadow-xs transition flex items-center justify-center gap-2"
+              title="Build table manually without calling Gemini API"
+            >
+              <Plus size={14} className="text-emerald-600" />
+              Create Table Manually (Fallback)
+            </button>
+
             {/* Error State Banner */}
             {error && (
-              <div className="bg-red-50 text-red-800 p-3 rounded-lg border border-red-200 text-xs flex flex-col gap-1">
-                <span className="font-extrabold">Extraction Failed</span>
-                <p>{error}</p>
-                <span className="text-[10px] text-red-500 font-semibold italic mt-1">
-                  💡 Hint: Try adding a clearer, higher-resolution screenshot or verify your API key configuration.
+              <div className="bg-red-50 text-red-800 p-3.5 rounded-lg border border-red-200 text-xs flex flex-col gap-2">
+                <span className="font-extrabold flex items-center gap-1.5">
+                  ⚠️ Extraction / API Issue
                 </span>
+                <p>{error}</p>
+                <div className="pt-2 border-t border-red-200/80 flex flex-col gap-1.5">
+                  <span className="text-[11px] text-red-700 font-semibold">
+                    API rate limited or busy? You can create and edit the full table and commentary directly:
+                  </span>
+                  <button
+                    onClick={handleCreateManualTable}
+                    className="w-full py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg text-xs transition flex items-center justify-center gap-1.5 shadow-xs"
+                  >
+                    <Plus size={13} />
+                    Build Table Manually (Fallback)
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -1220,7 +1357,7 @@ ${highlightsText}`;
               </p>
               
               {/* Feature flow checklist */}
-              <div className="text-left bg-slate-50 border border-slate-100 rounded-xl p-4 w-full max-w-sm space-y-2 mb-2">
+              <div className="text-left bg-slate-50 border border-slate-100 rounded-xl p-4 w-full max-w-sm space-y-2 mb-4">
                 <div className="flex items-start gap-2.5 text-xs text-slate-600">
                   <div className="bg-slate-200 text-slate-700 w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] shrink-0 mt-0.5">1</div>
                   <p><strong>Upload screenshots</strong> of consolidated quarterly results or tabular earnings.</p>
@@ -1231,8 +1368,28 @@ ${highlightsText}`;
                 </div>
                 <div className="flex items-start gap-2.5 text-xs text-slate-600">
                   <div className="bg-slate-200 text-slate-700 w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] shrink-0 mt-0.5">3</div>
-                  <p>Click <strong>"Extract &amp; Build Table"</strong> to let Gemini build your structured card.</p>
+                  <p>Click <strong>"Extract &amp; Build Table"</strong> or start directly with manual fallback.</p>
                 </div>
+              </div>
+
+              {/* Action Buttons in Empty State */}
+              <div className="flex flex-col sm:flex-row gap-3">
+                <button
+                  onClick={handleExtractTable}
+                  disabled={resultsScreenshots.length === 0 || loading}
+                  style={{ backgroundColor: resultsScreenshots.length > 0 && !loading ? colors.primary : "#cbd5e1" }}
+                  className="px-4 py-2.5 rounded-lg text-xs font-bold text-white shadow-xs flex items-center justify-center gap-2 transition hover:brightness-95 disabled:cursor-not-allowed"
+                >
+                  <FileText size={14} />
+                  Extract with AI
+                </button>
+                <button
+                  onClick={handleCreateManualTable}
+                  className="px-4 py-2.5 rounded-lg text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 shadow-xs flex items-center justify-center gap-2 transition"
+                >
+                  <Plus size={14} className="text-emerald-600" />
+                  Create Table Manually (Fallback)
+                </button>
               </div>
             </div>
           )}
@@ -1249,10 +1406,18 @@ ${highlightsText}`;
                       Step 1 Completed: Verify Table
                     </h4>
                     <p className="text-xs text-amber-800">
-                      Check every number above and fix anything the AI misread. Every cell is directly editable!
+                      Check every number above and fix anything needed. Every cell is directly editable!
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 flex-wrap shrink-0">
+                    <button
+                      onClick={handleManualHighlightsFallback}
+                      className="bg-white hover:bg-amber-100/60 border border-amber-300 text-amber-900 font-bold text-xs px-3 py-1.5 rounded-lg shadow-xs transition flex items-center gap-1.5"
+                      title="Skip AI commentary and write highlights manually"
+                    >
+                      <Plus size={12} className="text-emerald-700" />
+                      Write Points Manually (Fallback)
+                    </button>
                     <button
                       onClick={handleExtractTable}
                       disabled={loading}
@@ -1285,7 +1450,7 @@ ${highlightsText}`;
               {/* Step 2 Header Toolbar / Actions (Export Bar) */}
               {step === 2 && (
                 <div className="bg-white border border-slate-200 p-3 rounded-xl flex flex-wrap gap-2 items-center justify-between shadow-xs">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <button
                       onClick={() => setStep(1)}
                       className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs px-3 py-2 rounded-lg transition flex items-center gap-1"
@@ -1300,6 +1465,26 @@ ${highlightsText}`;
                         className="w-3.5 h-3.5 rounded accent-amber-600 cursor-pointer"
                       />
                       <span>+ Profit Mantra tile</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer select-none text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50/80 hover:bg-emerald-100/80 text-emerald-900 transition">
+                      <input
+                        type="checkbox"
+                        checked={!!tableData.metrics.some((m) => m.is_ath)}
+                        onChange={() => {
+                          const currentAth = tableData.metrics.some((m) => m.is_ath);
+                          const profitM = tableData.metrics.find((m) => isProfitRow(m)) || tableData.metrics[0];
+                          if (profitM) {
+                            setTableData({
+                              ...tableData,
+                              metrics: tableData.metrics.map((m) =>
+                                m.id === profitM.id ? { ...m, is_ath: !currentAth } : m
+                              ),
+                            });
+                          }
+                        }}
+                        className="w-3.5 h-3.5 rounded accent-emerald-600 cursor-pointer"
+                      />
+                      <span>+ ATH Profit stamp</span>
                     </label>
                   </div>
 
@@ -1837,9 +2022,9 @@ ${highlightsText}`;
                       const unitLabel = rawUnit.toLowerCase().startsWith("cr") ? "Crore" : rawUnit || "Crore";
 
                       return (
-                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 pb-2">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2">
                           {/* Left: Company Details & Fund Badges */}
-                          <div className="space-y-2 max-w-xl">
+                          <div className="space-y-1.5 min-w-0">
                             {/* Large Bold Company Name */}
                             {isCapturing ? (
                               <h2 className="text-2xl sm:text-3xl font-display font-black text-slate-900 tracking-tight">
@@ -1855,12 +2040,12 @@ ${highlightsText}`;
                               />
                             )}
 
-                            {/* Fund Name Tile(s) below Company Name */}
-                            <div className="flex items-center gap-2 flex-wrap pt-0.5">
+                            {/* Fund Name Tile(s) below Company Name - Strictly single line */}
+                            <div className="flex flex-row items-center gap-2 whitespace-nowrap pt-0.5">
                               {/* Primary Fund Tile (Growth Mantra or Wealth Mantra) */}
                               <span
                                 style={{ backgroundColor: colors.primary }}
-                                className="text-white text-xs font-extrabold uppercase px-3 py-1 rounded shadow-xs tracking-wider"
+                                className="text-white text-xs font-extrabold uppercase px-3 py-1 rounded shadow-xs tracking-wider whitespace-nowrap inline-block"
                               >
                                 {fund}
                               </span>
@@ -1869,14 +2054,14 @@ ${highlightsText}`;
                               {includeProfitMantra && (
                                 <span
                                   style={{ backgroundColor: PROFIT_MANTRA_COLOR }}
-                                  className="text-white text-xs font-extrabold uppercase px-3 py-1 rounded shadow-xs tracking-wider"
+                                  className="text-white text-xs font-extrabold uppercase px-3 py-1 rounded shadow-xs tracking-wider whitespace-nowrap inline-block"
                                 >
                                   Profit Mantra
                                 </span>
                               )}
 
                               {!isCapturing && (
-                                <label className="flex items-center gap-1.5 cursor-pointer select-none text-[10px] font-bold text-slate-500 hover:text-slate-800 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 ml-1">
+                                <label className="flex items-center gap-1.5 cursor-pointer select-none text-[10px] font-bold text-slate-500 hover:text-slate-800 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 ml-1 whitespace-nowrap">
                                   <input
                                     type="checkbox"
                                     checked={includeProfitMantra}
@@ -1894,9 +2079,9 @@ ${highlightsText}`;
                             </div>
                           </div>
 
-                          {/* Right: All-Time High Record Profit Tile (as in reference images) */}
+                          {/* Right: All-Time High Record Profit Tile strictly on the right side */}
                           {isAth ? (
-                            <div className="relative group/athTile bg-[#e6f7f2] border border-[#a7dfcf] rounded-2xl p-3.5 sm:p-4 flex flex-col md:flex-row items-center gap-3.5 sm:gap-4 text-emerald-950 shadow-xs max-w-2xl">
+                            <div className="relative group/athTile bg-[#e6f7f2] border border-[#a7dfcf] rounded-2xl px-4 py-2.5 flex items-center gap-3.5 text-emerald-950 shadow-xs shrink-0 self-start sm:self-center sm:ml-auto">
                               {/* Close/Remove in edit mode */}
                               {!isCapturing && (
                                 <button
@@ -1918,84 +2103,33 @@ ${highlightsText}`;
                               )}
 
                               {/* Left: Trophy Icon */}
-                              <div className="shrink-0 p-1 flex items-center justify-center text-[#047857]">
-                                <TrophyStarIcon className="w-10 h-10 text-[#047857]" />
+                              <div className="shrink-0 p-0.5 flex items-center justify-center text-[#047857]">
+                                <TrophyStarIcon className="w-8 h-8 text-[#047857]" />
                               </div>
 
                               {/* Vertical divider */}
-                              <div className="hidden md:block w-px h-12 bg-[#a7dfcf]/80 self-stretch" />
+                              <div className="w-px h-10 bg-[#a7dfcf]/90" />
 
-                              {/* Center: RECORD PROFIT + Value + Subtitle */}
-                              <div className="flex flex-col justify-center text-center md:text-left min-w-[150px] shrink-0">
-                                <span className="text-[11px] font-black uppercase tracking-wider text-[#047857]">
-                                  RECORD PROFIT
+                              {/* Center: ALL-TIME HIGH PROFIT + Value + Subtitle */}
+                              <div className="flex flex-col justify-center text-left min-w-[140px] shrink-0">
+                                <span className="text-[10px] font-black uppercase tracking-wider text-[#047857]">
+                                  ALL-TIME HIGH PROFIT
                                 </span>
-                                <span className="text-2xl sm:text-3xl font-black text-[#034d3d] tracking-tight leading-tight my-0.5">
-                                  ₹{effProfitCurrent !== null ? formatMetricValue(effProfitCurrent, false) : "0"}{" "}
+                                <span className="text-xl sm:text-2xl font-black text-[#034d3d] tracking-tight leading-tight my-0.5">
+                                  ₹{effProfitCurrent !== null ? formatMetricValue(effProfitCurrent, false) : "—"}{" "}
                                   {unitLabel}
                                 </span>
                                 {isCapturing ? (
-                                  <span className="text-[11px] font-semibold text-[#047857]/90 leading-tight">
-                                    {athSubtitle || `All-Time High Profit of ${tableData.period}`}
+                                  <span className="text-[10.5px] font-semibold text-[#047857]/90 leading-tight">
+                                    {athSubtitle || `All-Time High in ${tableData.period}`}
                                   </span>
                                 ) : (
                                   <input
                                     type="text"
                                     value={athSubtitle}
-                                    placeholder={`All-Time High Profit of ${tableData.period}`}
+                                    placeholder={`All-Time High in ${tableData.period}`}
                                     onChange={(e) => setAthSubtitle(e.target.value)}
-                                    className="text-[11px] font-semibold text-[#047857]/90 leading-tight bg-transparent border-none outline-none focus:bg-white/50 rounded px-1 -ml-1 w-full"
-                                  />
-                                )}
-                              </div>
-
-                              {/* Second vertical divider */}
-                              <div className="hidden md:block w-px h-12 bg-[#a7dfcf]/80 self-stretch" />
-
-                              {/* Right: Commentary Sentence (as in Image 2) */}
-                              <div className="text-xs sm:text-[12.5px] text-[#044e43] leading-relaxed font-medium max-w-sm text-center md:text-left">
-                                {isCapturing ? (
-                                  <span>
-                                    {athSentence || (
-                                      <>
-                                        {tableData.company} reported a profit of{" "}
-                                        <strong className="font-bold text-[#034d3d]">
-                                          ₹{effProfitCurrent !== null ? formatMetricValue(effProfitCurrent, false) : "0"}{" "}
-                                          {unitLabel.toLowerCase()}
-                                        </strong>{" "}
-                                        in {tableData.period}
-                                        {profitQoq !== null && (
-                                          <>
-                                            , up{" "}
-                                            <strong className="font-bold text-[#034d3d]">
-                                              {formatChange(profitQoq, false)} QoQ
-                                            </strong>
-                                          </>
-                                        )}
-                                        {profitYoy !== null && (
-                                          <>
-                                            {" "}
-                                            and{" "}
-                                            <strong className="font-bold text-[#034d3d]">
-                                              {formatChange(profitYoy, false)} YoY
-                                            </strong>
-                                          </>
-                                        )}
-                                        .
-                                      </>
-                                    )}
-                                  </span>
-                                ) : (
-                                  <textarea
-                                    value={athSentence}
-                                    placeholder={`${tableData.company} reported a profit of ₹${
-                                      effProfitCurrent !== null ? formatMetricValue(effProfitCurrent, false) : "0"
-                                    } ${unitLabel.toLowerCase()} in ${tableData.period}${profitQoq !== null ? `, up ${formatChange(profitQoq, false)} QoQ` : ""}${
-                                      profitYoy !== null ? ` and ${formatChange(profitYoy, false)} YoY` : ""
-                                    }.`}
-                                    onChange={(e) => setAthSentence(e.target.value)}
-                                    className="w-full text-xs text-[#044e43] bg-transparent border-none outline-none focus:bg-white/50 rounded p-1 resize-none leading-relaxed"
-                                    rows={2}
+                                    className="text-[10.5px] font-semibold text-[#047857]/90 leading-tight bg-transparent border-none outline-none focus:bg-white/60 rounded px-1 -ml-1 w-full"
                                   />
                                 )}
                               </div>
@@ -2011,7 +2145,7 @@ ${highlightsText}`;
                                     toggleMetricAth(tableData.metrics[0].id);
                                   }
                                 }}
-                                className="self-start lg:self-center text-xs font-bold text-emerald-800 bg-[#e6f7f2] hover:bg-[#d8f3eb] border border-dashed border-[#a7dfcf] px-3.5 py-2 rounded-xl transition flex items-center gap-2 shadow-2xs"
+                                className="shrink-0 self-start sm:self-center sm:ml-auto text-xs font-bold text-emerald-800 bg-[#e6f7f2] hover:bg-[#d8f3eb] border border-dashed border-[#a7dfcf] px-3.5 py-2 rounded-xl transition flex items-center gap-2 shadow-2xs"
                               >
                                 <TrophyStarIcon className="w-4 h-4 text-[#047857]" />
                                 <span>+ Show All-Time High Profit Tile</span>
