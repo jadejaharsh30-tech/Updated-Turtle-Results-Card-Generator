@@ -42,8 +42,10 @@ export const isFavorableMove = (change: number | null, lowerIsBetter: boolean): 
   }
 };
 
-export const formatIndianNumber = (num: number, isRatio: boolean = false): string => {
-  if (num === null || num === undefined || isNaN(num)) return "-";
+export const formatIndianNumber = (val: number | string | null | undefined, isRatio: boolean = false): string => {
+  if (val === null || val === undefined) return "-";
+  const num = typeof val === "number" ? val : parseFloat(String(val).replace(/,/g, "").replace(/%/g, "").trim());
+  if (isNaN(num)) return "-";
   
   if (isRatio) {
     const formatted = new Intl.NumberFormat("en-IN", {
@@ -53,15 +55,15 @@ export const formatIndianNumber = (num: number, isRatio: boolean = false): strin
     return `${formatted}%`;
   }
 
-  const isInteger = Number.isInteger(num);
+  const rounded = Math.round(num);
   return new Intl.NumberFormat("en-IN", {
-    minimumFractionDigits: isInteger ? 0 : 2,
-    maximumFractionDigits: isInteger ? 0 : 2,
-  }).format(num);
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(rounded);
 };
 
-export const formatMetricValue = (val: number | null, isRatio: boolean): string => {
-  if (val === null || val === undefined || isNaN(val)) return "-";
+export const formatMetricValue = (val: number | string | null | undefined, isRatio: boolean): string => {
+  if (val === null || val === undefined) return "-";
   return formatIndianNumber(val, isRatio);
 };
 
@@ -120,8 +122,28 @@ export const getDerivedEbitdaMargin = (
   return null;
 };
 
-export const getHoldStatement = (score: 1 | 2 | 3, fund: string): string => {
-  const fundName = fund.endsWith("Fund") ? fund : `${fund} Fund`;
+export const isProfitRow = (m: { label: string }): boolean => {
+  if (!m || !m.label) return false;
+  const l = m.label.toLowerCase();
+  return (
+    l.includes("profit") ||
+    l.includes("pat") ||
+    l.includes("bottomline") ||
+    l.includes("pbt")
+  );
+};
+
+export const PROFIT_MANTRA_COLOR = "rgb(204, 153, 0)";
+
+export const getHoldStatement = (score: 1 | 2 | 3, fund: string, includeProfitMantra: boolean = false): string => {
+  let fundName: string;
+  if (includeProfitMantra) {
+    const baseFund = fund.replace(/ Fund$/i, "");
+    fundName = `${baseFund} and Profit Mantra Fund`;
+  } else {
+    fundName = fund.endsWith("Fund") ? fund : `${fund} Fund`;
+  }
+
   if (score === 1) {
     return `Based on Turtle score we are Actively Seeking New Opportunities to Replace this Company in Our ${fundName}.`;
   } else if (score === 2) {

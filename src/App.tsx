@@ -13,6 +13,7 @@ import {
   File,
   ChevronUp,
   ChevronDown,
+  TrendingUp,
 } from "lucide-react";
 import { Metric, TableData, Screenshot, SourcesState, FundType } from "./types";
 import {
@@ -25,11 +26,31 @@ import {
   formatMetricValue,
   isEbitdaMarginRow,
   getDerivedEbitdaMargin,
+  isProfitRow,
+  PROFIT_MANTRA_COLOR,
 } from "./utils";
+
+function TrophyStarIcon({ className = "w-10 h-10 text-[#047857]" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 48 48"
+      className={className}
+      fill="currentColor"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <path d="M38 8h-4V6c0-1.1-.9-2-2-2H16c-1.1 0-2 .9-2 2v2h-4c-2.2 0-4 1.8-4 4v4c0 4.4 3.6 8 8 8h.5c2.1 4.1 6.2 7 11 7.7V38h-6c-1.1 0-2 .9-2 2s.9 2 2 2h18c1.1 0 2-.9 2-2s-.9-2-2-2h-6v-6.3c4.8-.7 8.9-3.6 11-7.7h.5c4.4 0 8-3.6 8-8v-4c0-2.2-1.8-4-4-4zM10 18c-2.2 0-4-1.8-4-4v-4h4v4c0 1.5.5 2.8 1.4 3.9-.9.1-1.4.1-1.4.1zm28-4c0 2.2-1.8 4-4 4-.3 0-.7 0-1-.1.9-1.1 1.4-2.4 1.4-3.9v-4h4v4z" />
+      <polygon
+        points="24,12 26.2,16.5 31.2,17.2 27.6,20.7 28.5,25.6 24,23.2 19.5,25.6 20.4,20.7 16.8,17.2 21.8,16.5"
+        fill="white"
+      />
+    </svg>
+  );
+}
 
 export default function App() {
   // A. Fund & score
   const [fund, setFund] = useState<FundType>("Growth Mantra");
+  const [includeProfitMantra, setIncludeProfitMantra] = useState<boolean>(false);
   const [periodOverride, setPeriodOverride] = useState("");
   const [companyOverride, setCompanyOverride] = useState("");
   const [score, setScore] = useState<1 | 2 | 3>(3);
@@ -53,8 +74,8 @@ export default function App() {
   const [customHoldStatement, setCustomHoldStatement] = useState("");
 
   useEffect(() => {
-    setCustomHoldStatement(getHoldStatement(score, fund));
-  }, [score, fund]);
+    setCustomHoldStatement(getHoldStatement(score, fund, includeProfitMantra));
+  }, [score, fund, includeProfitMantra]);
 
   // App flow states
   const [step, setStep] = useState<1 | 2>(1);
@@ -65,6 +86,8 @@ export default function App() {
   // Step outputs
   const [tableData, setTableData] = useState<TableData | null>(null);
   const [highlights, setHighlights] = useState<string[]>([]);
+  const [athSubtitle, setAthSubtitle] = useState<string>("");
+  const [athSentence, setAthSentence] = useState<string>("");
 
   // Export & preview state
   const [isCapturing, setIsCapturing] = useState(false);
@@ -147,6 +170,7 @@ export default function App() {
 
   // Step 1 Trigger: Extract Table
   const handleExtractTable = async () => {
+    if (loading) return;
     if (resultsScreenshots.length === 0) {
       setError("Please add at least one Results Screenshot before extracting.");
       return;
@@ -303,6 +327,7 @@ export default function App() {
 
   // Step 2 Trigger: Generate Commentary
   const handleWritePoints = async () => {
+    if (loading) return;
     if (!tableData) return;
 
     setLoading(true);
@@ -310,7 +335,7 @@ export default function App() {
     setLoadingMessage("Gemini is analyzing the confirmed numbers & writing client commentary...");
 
     try {
-      const scoreText = getHoldStatement(score, fund);
+      const scoreText = getHoldStatement(score, fund, includeProfitMantra);
 
       // Ensure EBITDA Margin metrics reflect dynamically derived values
       const sanitizedMetrics = tableData.metrics.map((m) => {
@@ -342,7 +367,7 @@ export default function App() {
             mimeType: s.mimeType,
           })),
           sources: sources,
-          fund: fund,
+          fund: includeProfitMantra ? `${fund} & Profit Mantra` : fund,
           scoreText: scoreText,
         }),
       });
@@ -433,6 +458,17 @@ export default function App() {
       metrics: tableData.metrics.map((m) => {
         if (m.id !== id) return m;
         return { ...m, lower_is_better: !m.lower_is_better };
+      }),
+    });
+  };
+
+  const toggleMetricAth = (id: string) => {
+    if (!tableData) return;
+    setTableData({
+      ...tableData,
+      metrics: tableData.metrics.map((m) => {
+        if (m.id !== id) return m;
+        return { ...m, is_ath: !m.is_ath };
       }),
     });
   };
@@ -595,9 +631,10 @@ export default function App() {
   const handleCopyCommentaryText = () => {
     if (!tableData) return;
     const highlightsText = highlights.map((h) => `• ${h}`).join("\n\n");
+    const fundTitle = includeProfitMantra ? `${fund} & Profit Mantra` : fund;
     const text = `Result Commentary:
-${fund} – ${tableData.company}
-${tableData.period}
+${fundTitle} – ${tableData.company}
+${tableData.period} Earnings Update
 
 Turtle Score – ${score}
 ${customHoldStatement}
@@ -727,12 +764,38 @@ ${highlightsText}`;
               </div>
             </div>
 
+            {/* Profit Mantra Additive Fund Selection */}
+            <div className="border border-amber-200/80 bg-amber-50/50 rounded-lg p-2.5 flex items-center justify-between gap-3">
+              <label className="flex items-center gap-2.5 cursor-pointer select-none flex-1">
+                <input
+                  type="checkbox"
+                  checked={includeProfitMantra}
+                  onChange={(e) => setIncludeProfitMantra(e.target.checked)}
+                  className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500 accent-amber-600 cursor-pointer"
+                />
+                <div className="text-xs">
+                  <span className="font-bold text-slate-800 block">
+                    Add Profit Mantra fund tile
+                  </span>
+                  <span className="text-[10px] text-slate-500 block">
+                    Shows both {fund} and Profit Mantra badges
+                  </span>
+                </div>
+              </label>
+              <span
+                style={{ backgroundColor: PROFIT_MANTRA_COLOR }}
+                className="text-white text-[10px] font-extrabold uppercase px-2 py-0.5 rounded shadow-xs tracking-wide shrink-0"
+              >
+                Profit Mantra
+              </span>
+            </div>
+
             {/* Hold Wording Sentence live preview */}
             <div className="bg-slate-50 rounded-lg p-3 border border-slate-100 text-xs text-slate-600 italic">
               <span className="font-bold block text-[10px] uppercase tracking-wider text-slate-400 mb-1">
                 Statement Live Preview
               </span>
-              "{getHoldStatement(score, fund)}"
+              "{getHoldStatement(score, fund, includeProfitMantra)}"
             </div>
 
             {/* Overrides */}
@@ -1222,12 +1285,23 @@ ${highlightsText}`;
               {/* Step 2 Header Toolbar / Actions (Export Bar) */}
               {step === 2 && (
                 <div className="bg-white border border-slate-200 p-3 rounded-xl flex flex-wrap gap-2 items-center justify-between shadow-xs">
-                  <button
-                    onClick={() => setStep(1)}
-                    className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs px-3 py-2 rounded-lg transition flex items-center gap-1"
-                  >
-                    ← Edit Table
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setStep(1)}
+                      className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs px-3 py-2 rounded-lg transition flex items-center gap-1"
+                    >
+                      ← Edit Table
+                    </button>
+                    <label className="flex items-center gap-1.5 cursor-pointer select-none text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50/80 hover:bg-amber-100/80 text-amber-900 transition">
+                      <input
+                        type="checkbox"
+                        checked={includeProfitMantra}
+                        onChange={(e) => setIncludeProfitMantra(e.target.checked)}
+                        className="w-3.5 h-3.5 rounded accent-amber-600 cursor-pointer"
+                      />
+                      <span>+ Profit Mantra tile</span>
+                    </label>
+                  </div>
 
                   <div className="flex items-center gap-2">
                     <button
@@ -1492,16 +1566,19 @@ ${highlightsText}`;
 
                           const isLastRow = index === tableData.metrics.length - 1;
                           const borderBottomClass = isLastRow ? "" : "border-b";
+                          const isProfit = isProfitRow(metric);
 
                           return (
                             <tr
                               key={metric.id}
                               className="hover:bg-slate-50/50 transition group/row"
                             >
-                              {/* Label Column with customizable ratio/direction badges */}
+                              {/* Label Column with customizable ratio/direction badges & ATH badge */}
                               <td className={`${borderBottomClass} border-r p-2 text-xs font-medium text-slate-900 flex justify-between items-center gap-2`} style={{ borderColor: colors.primary }}>
                                 {isCapturing ? (
-                                  <span className="font-semibold">{metric.label}</span>
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-semibold">{metric.label}</span>
+                                  </div>
                                 ) : (
                                   <div className="flex-1 flex items-center gap-1.5 overflow-hidden">
                                     {/* Rearrange order controls */}
@@ -1547,8 +1624,29 @@ ${highlightsText}`;
                                       onChange={(e) =>
                                         handleMetricChange(metric.id, "label", e.target.value)
                                       }
-                                      className="flex-1 min-w-[120px] bg-transparent border-none outline-none font-semibold text-slate-800 focus:bg-slate-100 rounded px-1"
+                                      className="flex-1 min-w-[100px] bg-transparent border-none outline-none font-semibold text-slate-800 focus:bg-slate-100 rounded px-1"
                                     />
+
+                                    {/* ATH Checkbox for Profit line items to toggle the header tile */}
+                                    {isProfit && (
+                                      <label
+                                        title="Toggle All-Time High Profit Tile in Header"
+                                        className={`flex items-center gap-1 cursor-pointer select-none text-[9.5px] font-extrabold px-1.5 py-0.5 rounded transition shrink-0 ${
+                                          metric.is_ath
+                                            ? "bg-emerald-100 text-emerald-900 border border-emerald-300"
+                                            : "bg-slate-100 text-slate-500 hover:text-slate-800 hover:bg-slate-200 border border-slate-200"
+                                        }`}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={!!metric.is_ath}
+                                          onChange={() => toggleMetricAth(metric.id)}
+                                          className="w-3 h-3 rounded accent-emerald-600 cursor-pointer"
+                                        />
+                                        <span>ATH Tile</span>
+                                      </label>
+                                    )}
+
                                     {/* Small utility configuration badges */}
                                     {!metric.is_merged && (
                                       <div className="flex items-center gap-0.5 shrink-0 select-none">
@@ -1606,15 +1704,18 @@ ${highlightsText}`;
                                 </td>
                               ) : (
                                 <>
-                                  {/* Current Value Column */}
-                                  <td className={`${borderBottomClass} border-r p-1 text-center text-xs font-bold w-[14%]`} style={{ borderColor: colors.primary }}>
+                                  {/* Current Value Column (Clean standard table presentation) */}
+                                  <td
+                                    className={`${borderBottomClass} border-r p-1 text-center text-xs font-bold w-[14%]`}
+                                    style={{ borderColor: colors.primary }}
+                                  >
                                     {isCapturing ? (
                                       <span className="px-2 py-1 block">
                                         {formatMetricValue(effCurrent, effIsRatio)}
                                       </span>
                                     ) : (
                                       <input
-                                        key={`${metric.id}_current_${effCurrent}_${effIsRatio}`}
+                                        key={`${metric.id}_current_${effCurrent}_${effIsRatio}_${formatMetricValue(effCurrent, effIsRatio)}`}
                                         type="text"
                                         defaultValue={
                                           effCurrent === null ? "" : formatMetricValue(effCurrent, effIsRatio)
@@ -1623,7 +1724,7 @@ ${highlightsText}`;
                                           handleMetricChange(metric.id, "current", e.target.value)
                                         }
                                         placeholder="-"
-                                        className="w-full bg-transparent border-none outline-none text-center font-bold text-slate-950 focus:bg-slate-100 rounded px-2 py-1.5 focus:ring-1 focus:ring-slate-300"
+                                        className="w-full bg-transparent border-none outline-none text-center font-bold text-slate-950 focus:bg-slate-100 rounded px-2 py-1 focus:ring-1 focus:ring-slate-300"
                                       />
                                     )}
                                   </td>
@@ -1636,7 +1737,7 @@ ${highlightsText}`;
                                       </span>
                                     ) : (
                                       <input
-                                        key={`${metric.id}_prev_q_${effPrevQ}_${effIsRatio}`}
+                                        key={`${metric.id}_prev_q_${effPrevQ}_${effIsRatio}_${formatMetricValue(effPrevQ, effIsRatio)}`}
                                         type="text"
                                         defaultValue={
                                           effPrevQ === null ? "" : formatMetricValue(effPrevQ, effIsRatio)
@@ -1658,7 +1759,7 @@ ${highlightsText}`;
                                       </span>
                                     ) : (
                                       <input
-                                        key={`${metric.id}_prev_y_${effPrevY}_${effIsRatio}`}
+                                        key={`${metric.id}_prev_y_${effPrevY}_${effIsRatio}_${formatMetricValue(effPrevY, effIsRatio)}`}
                                         type="text"
                                         defaultValue={
                                           effPrevY === null ? "" : formatMetricValue(effPrevY, effIsRatio)
@@ -1719,17 +1820,207 @@ ${highlightsText}`;
                     style={{ borderLeftColor: colors.primary }}
                     className="bg-white border border-slate-200/80 border-l-[6px] rounded-r-lg shadow-md p-6 space-y-4 w-full box-border"
                   >
-                    <h3 className="text-sm font-display font-bold text-slate-400 uppercase tracking-wider">
-                      Result Commentary
-                    </h3>
-
-                    {/* Meta Section */}
-                    <div>
-                      <div className="font-display font-extrabold text-base text-slate-800">
-                        {fund} – {tableData.company}
-                      </div>
-                      <div className="text-xs font-medium text-slate-500">{tableData.period}</div>
+                    <div className="text-xs font-display font-bold text-slate-400 uppercase tracking-widest">
+                      RESULT COMMENTARY
                     </div>
+
+                    {/* Header Section: Company info on Left, All-Time High Record Profit Tile on Right with generous whitespace */}
+                    {(() => {
+                      const profitMetric = tableData.metrics.find((m) => isProfitRow(m));
+                      const isAth = !!tableData.metrics.some((m) => m.is_ath);
+                      const effProfitCurrent = profitMetric ? profitMetric.current : null;
+                      const effProfitPrevQ = profitMetric ? profitMetric.prev_q : null;
+                      const effProfitPrevY = profitMetric ? profitMetric.prev_y : null;
+                      const profitQoq = computeChange(effProfitCurrent, effProfitPrevQ, false);
+                      const profitYoy = computeChange(effProfitCurrent, effProfitPrevY, false);
+                      const rawUnit = (tableData.unit || "₹ Cr.").replace(/₹/g, "").replace(/\./g, "").trim();
+                      const unitLabel = rawUnit.toLowerCase().startsWith("cr") ? "Crore" : rawUnit || "Crore";
+
+                      return (
+                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 pb-2">
+                          {/* Left: Company Details & Fund Badges */}
+                          <div className="space-y-2 max-w-xl">
+                            {/* Large Bold Company Name */}
+                            {isCapturing ? (
+                              <h2 className="text-2xl sm:text-3xl font-display font-black text-slate-900 tracking-tight">
+                                {tableData.company}
+                              </h2>
+                            ) : (
+                              <input
+                                type="text"
+                                value={tableData.company}
+                                onChange={(e) => setTableData({ ...tableData, company: e.target.value })}
+                                placeholder="Company Name"
+                                className="text-2xl sm:text-3xl font-display font-black text-slate-900 tracking-tight bg-transparent border-none outline-none focus:bg-slate-100 rounded px-1 -ml-1 w-full"
+                              />
+                            )}
+
+                            {/* Fund Name Tile(s) below Company Name */}
+                            <div className="flex items-center gap-2 flex-wrap pt-0.5">
+                              {/* Primary Fund Tile (Growth Mantra or Wealth Mantra) */}
+                              <span
+                                style={{ backgroundColor: colors.primary }}
+                                className="text-white text-xs font-extrabold uppercase px-3 py-1 rounded shadow-xs tracking-wider"
+                              >
+                                {fund}
+                              </span>
+
+                              {/* Additive Profit Mantra Tile (Color: rgb(204, 153, 0)) */}
+                              {includeProfitMantra && (
+                                <span
+                                  style={{ backgroundColor: PROFIT_MANTRA_COLOR }}
+                                  className="text-white text-xs font-extrabold uppercase px-3 py-1 rounded shadow-xs tracking-wider"
+                                >
+                                  Profit Mantra
+                                </span>
+                              )}
+
+                              {!isCapturing && (
+                                <label className="flex items-center gap-1.5 cursor-pointer select-none text-[10px] font-bold text-slate-500 hover:text-slate-800 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 ml-1">
+                                  <input
+                                    type="checkbox"
+                                    checked={includeProfitMantra}
+                                    onChange={(e) => setIncludeProfitMantra(e.target.checked)}
+                                    className="w-3 h-3 rounded accent-amber-600 cursor-pointer"
+                                  />
+                                  <span>Profit Mantra</span>
+                                </label>
+                              )}
+                            </div>
+
+                            {/* Period Earnings Update Subtitle */}
+                            <div className="text-xs sm:text-sm font-bold text-slate-500 uppercase tracking-wider pt-0.5">
+                              {tableData.period} Earnings Update
+                            </div>
+                          </div>
+
+                          {/* Right: All-Time High Record Profit Tile (as in reference images) */}
+                          {isAth ? (
+                            <div className="relative group/athTile bg-[#e6f7f2] border border-[#a7dfcf] rounded-2xl p-3.5 sm:p-4 flex flex-col md:flex-row items-center gap-3.5 sm:gap-4 text-emerald-950 shadow-xs max-w-2xl">
+                              {/* Close/Remove in edit mode */}
+                              {!isCapturing && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (profitMetric) {
+                                      toggleMetricAth(profitMetric.id);
+                                    } else {
+                                      tableData.metrics.forEach((m) => {
+                                        if (m.is_ath) toggleMetricAth(m.id);
+                                      });
+                                    }
+                                  }}
+                                  className="absolute -top-2 -right-2 bg-slate-600 hover:bg-red-600 text-white rounded-full p-1 shadow-sm opacity-0 group-hover/athTile:opacity-100 transition duration-150"
+                                  title="Remove All-Time High Tile"
+                                >
+                                  <X size={10} />
+                                </button>
+                              )}
+
+                              {/* Left: Trophy Icon */}
+                              <div className="shrink-0 p-1 flex items-center justify-center text-[#047857]">
+                                <TrophyStarIcon className="w-10 h-10 text-[#047857]" />
+                              </div>
+
+                              {/* Vertical divider */}
+                              <div className="hidden md:block w-px h-12 bg-[#a7dfcf]/80 self-stretch" />
+
+                              {/* Center: RECORD PROFIT + Value + Subtitle */}
+                              <div className="flex flex-col justify-center text-center md:text-left min-w-[150px] shrink-0">
+                                <span className="text-[11px] font-black uppercase tracking-wider text-[#047857]">
+                                  RECORD PROFIT
+                                </span>
+                                <span className="text-2xl sm:text-3xl font-black text-[#034d3d] tracking-tight leading-tight my-0.5">
+                                  ₹{effProfitCurrent !== null ? formatMetricValue(effProfitCurrent, false) : "0"}{" "}
+                                  {unitLabel}
+                                </span>
+                                {isCapturing ? (
+                                  <span className="text-[11px] font-semibold text-[#047857]/90 leading-tight">
+                                    {athSubtitle || `All-Time High Profit of ${tableData.period}`}
+                                  </span>
+                                ) : (
+                                  <input
+                                    type="text"
+                                    value={athSubtitle}
+                                    placeholder={`All-Time High Profit of ${tableData.period}`}
+                                    onChange={(e) => setAthSubtitle(e.target.value)}
+                                    className="text-[11px] font-semibold text-[#047857]/90 leading-tight bg-transparent border-none outline-none focus:bg-white/50 rounded px-1 -ml-1 w-full"
+                                  />
+                                )}
+                              </div>
+
+                              {/* Second vertical divider */}
+                              <div className="hidden md:block w-px h-12 bg-[#a7dfcf]/80 self-stretch" />
+
+                              {/* Right: Commentary Sentence (as in Image 2) */}
+                              <div className="text-xs sm:text-[12.5px] text-[#044e43] leading-relaxed font-medium max-w-sm text-center md:text-left">
+                                {isCapturing ? (
+                                  <span>
+                                    {athSentence || (
+                                      <>
+                                        {tableData.company} reported a profit of{" "}
+                                        <strong className="font-bold text-[#034d3d]">
+                                          ₹{effProfitCurrent !== null ? formatMetricValue(effProfitCurrent, false) : "0"}{" "}
+                                          {unitLabel.toLowerCase()}
+                                        </strong>{" "}
+                                        in {tableData.period}
+                                        {profitQoq !== null && (
+                                          <>
+                                            , up{" "}
+                                            <strong className="font-bold text-[#034d3d]">
+                                              {formatChange(profitQoq, false)} QoQ
+                                            </strong>
+                                          </>
+                                        )}
+                                        {profitYoy !== null && (
+                                          <>
+                                            {" "}
+                                            and{" "}
+                                            <strong className="font-bold text-[#034d3d]">
+                                              {formatChange(profitYoy, false)} YoY
+                                            </strong>
+                                          </>
+                                        )}
+                                        .
+                                      </>
+                                    )}
+                                  </span>
+                                ) : (
+                                  <textarea
+                                    value={athSentence}
+                                    placeholder={`${tableData.company} reported a profit of ₹${
+                                      effProfitCurrent !== null ? formatMetricValue(effProfitCurrent, false) : "0"
+                                    } ${unitLabel.toLowerCase()} in ${tableData.period}${profitQoq !== null ? `, up ${formatChange(profitQoq, false)} QoQ` : ""}${
+                                      profitYoy !== null ? ` and ${formatChange(profitYoy, false)} YoY` : ""
+                                    }.`}
+                                    onChange={(e) => setAthSentence(e.target.value)}
+                                    className="w-full text-xs text-[#044e43] bg-transparent border-none outline-none focus:bg-white/50 rounded p-1 resize-none leading-relaxed"
+                                    rows={2}
+                                  />
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            !isCapturing && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (profitMetric) {
+                                    toggleMetricAth(profitMetric.id);
+                                  } else if (tableData.metrics.length > 0) {
+                                    toggleMetricAth(tableData.metrics[0].id);
+                                  }
+                                }}
+                                className="self-start lg:self-center text-xs font-bold text-emerald-800 bg-[#e6f7f2] hover:bg-[#d8f3eb] border border-dashed border-[#a7dfcf] px-3.5 py-2 rounded-xl transition flex items-center gap-2 shadow-2xs"
+                              >
+                                <TrophyStarIcon className="w-4 h-4 text-[#047857]" />
+                                <span>+ Show All-Time High Profit Tile</span>
+                              </button>
+                            )
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {/* Score / Action Row */}
                     <div className="bg-slate-100/70 p-3 rounded-lg border border-slate-200/60">

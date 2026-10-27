@@ -9,6 +9,7 @@ export interface Metric {
   decimals: number;
   is_merged?: boolean;
   merged_value?: string;
+  is_ath?: boolean;
 }
 
 export interface TableData {

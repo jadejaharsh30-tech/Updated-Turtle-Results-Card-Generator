@@ -14,16 +14,28 @@ const PORT = 3000;
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
 
-// Initialize Gemini SDK with User-Agent telemetry
-const apiKey = process.env.GEMINI_API_KEY;
-const ai = new GoogleGenAI({
-  apiKey: apiKey,
-  httpOptions: {
-    headers: {
-      "User-Agent": "aistudio-build",
-    },
-  },
-});
+// Initialize Gemini SDK lazily to prevent server crashes on startup if API key is not present
+let aiInstance: GoogleGenAI | null = null;
+let currentApiKey: string | undefined = undefined;
+
+function getAI(): GoogleGenAI {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) {
+    throw new Error("GEMINI_API_KEY environment variable is missing.");
+  }
+  if (!aiInstance || currentApiKey !== key) {
+    currentApiKey = key;
+    aiInstance = new GoogleGenAI({
+      apiKey: key,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
+      },
+    });
+  }
+  return aiInstance;
+}
 
 /**
  * Robust helper to call Gemini with retries on transient errors (503, 429, fetch failed, timeout)
@@ -31,15 +43,27 @@ const ai = new GoogleGenAI({
  */
 async function generateWithRetryAndFallback(
   params: {
-    contents: any[];
+    contents: any;
     systemInstruction: string;
     responseSchema?: any;
     responseMimeType?: string;
   },
-  maxRetries = 3
+  maxRetries = 2
 ): Promise<string> {
-  const modelsToTry = ["gemini-3.6-flash", "gemini-flash-latest"];
+  // Use gemini-3.1-flash-lite as primary: fast, ultra-high throughput, avoids 3.8-flash 503 bottlenecks
+  const modelsToTry = ["gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3.8-flash"];
   let lastError: any;
+
+  // Normalize contents to standard format { parts: [...] } if passed as array of parts
+  let formattedContents = params.contents;
+  if (Array.isArray(formattedContents)) {
+    const isPartsArray = formattedContents.every(
+      (item) => item && (item.text !== undefined || item.inlineData !== undefined) && !item.parts
+    );
+    if (isPartsArray) {
+      formattedContents = { parts: formattedContents };
+    }
+  }
 
   for (const modelName of modelsToTry) {
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -55,13 +79,15 @@ async function generateWithRetryAndFallback(
           config.responseSchema = params.responseSchema;
         }
 
+        const ai = getAI();
         const response = await ai.models.generateContent({
           model: modelName,
-          contents: params.contents,
+          contents: formattedContents,
           config: config,
         });
 
         if (response && response.text) {
+          console.log(`[Success] Gemini API responded successfully using model [${modelName}]`);
           return response.text;
         }
         throw new Error("Empty response returned from Gemini API.");
@@ -69,20 +95,35 @@ async function generateWithRetryAndFallback(
         lastError = err;
         const errMsg = err?.message || String(err);
         const errStatus = err?.status || err?.code;
-        console.warn(`Gemini API call failed [Model: ${modelName}, Attempt: ${attempt}]:`, errMsg);
+        console.warn(
+          `Gemini API call failed [Model: ${modelName}, Attempt: ${attempt}]:`,
+          errMsg,
+          err?.cause ? `(Cause: ${err.cause?.message || err.cause})` : ""
+        );
 
-        const isTransient =
+        const isHighDemandOrQuota =
           errStatus === 503 ||
           errStatus === 429 ||
           errMsg.includes("503") ||
           errMsg.includes("429") ||
+          errMsg.includes("high demand") ||
+          errMsg.includes("UNAVAILABLE") ||
+          errMsg.includes("RESOURCE_EXHAUSTED");
+
+        if (isHighDemandOrQuota) {
+          console.warn(
+            `[Immediate Failover] Model ${modelName} is experiencing high demand/quota limits. Cascading immediately to next fallback model...`
+          );
+          break; // Don't burn time retrying an overloaded cluster, jump straight to alternative model
+        }
+
+        const isTransientNetwork =
           errMsg.includes("fetch failed") ||
           errMsg.includes("ETIMEDOUT") ||
-          errMsg.includes("UNAVAILABLE") ||
-          errMsg.includes("high demand");
+          errMsg.includes("ECONNRESET");
 
-        if (isTransient && attempt < maxRetries) {
-          const backoff = Math.pow(2, attempt - 1) * 1200; // Exponential backoff: 1.2s, 2.4s, 4.8s
+        if (isTransientNetwork && attempt < maxRetries) {
+          const backoff = 600; // Quick 600ms retry for transient network drops
           await new Promise((resolve) => setTimeout(resolve, backoff));
         } else {
           // If max retries reached or non-transient error, break to attempt fallback model
@@ -100,7 +141,7 @@ app.post("/api/extract-table", async (req, res) => {
   try {
     const { resultsScreenshots, sources, overrides } = req.body;
 
-    if (!apiKey) {
+    if (!process.env.GEMINI_API_KEY) {
       return res.status(500).json({
         error: "GEMINI_API_KEY is not configured in the environment. Please add it via Settings > Secrets.",
       });
@@ -309,7 +350,7 @@ app.post("/api/write-commentary", async (req, res) => {
   try {
     const { tableData, resultsScreenshots, sources, fund, scoreText } = req.body;
 
-    if (!apiKey) {
+    if (!process.env.GEMINI_API_KEY) {
       return res.status(500).json({
         error: "GEMINI_API_KEY is not configured in the environment.",
       });
@@ -450,4 +491,7 @@ async function startServer() {
   });
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error("Fatal server startup error:", err);
+  process.exit(1);
+});
